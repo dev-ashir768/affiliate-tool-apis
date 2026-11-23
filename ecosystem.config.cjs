@@ -35,14 +35,14 @@ const shared = {
 module.exports = {
   apps: [
     {
-      name: "influxa-api",
+      name: "affimaticapp-api",
       cwd: __dirname,
       script: "dist/server.js",
       instances: 1,
       exec_mode: "fork",
       env: {
         ...shared,
-        PORT: 4000,
+        PORT: 8000,
       },
       max_memory_restart: "512M",
       kill_timeout: 35000,
@@ -52,7 +52,7 @@ module.exports = {
       merge_logs: true,
     },
     {
-      name: "influxa-worker",
+      name: "affimaticapp-worker",
       cwd: __dirname,
       script: "dist/worker.js",
       instances: 1,
