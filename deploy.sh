@@ -30,7 +30,7 @@ step "Ensuring Chromium for shop verify"
 npx playwright install --with-deps chromium
 
 step "Restarting API and worker"
-if pm2 describe influxa-api >/dev/null 2>&1; then
+if pm2 describe affimaticapp-api >/dev/null 2>&1; then
   pm2 reload ecosystem.config.cjs --update-env
 else
   pm2 start ecosystem.config.cjs
