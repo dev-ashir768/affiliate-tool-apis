@@ -22,11 +22,11 @@ export function WelcomeEmail({
 }: Props) {
   return (
     <EmailLayout
-      preview="Welcome to influxa"
+      preview="Welcome to affimaticapp"
       logoUrl={logoUrl}
       footerNote="Choose a plan to unlock shops, bots, and outreach."
     >
-      <EmailHeading>Welcome to influxa</EmailHeading>
+      <EmailHeading>Welcome to affimaticapp</EmailHeading>
       <EmailParagraph>Hi {recipientName},</EmailParagraph>
       <EmailParagraph>
         Your workspace <strong>{organizationName}</strong> is ready. Pick a

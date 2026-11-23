@@ -1,4 +1,4 @@
-# influxa Operator Runbook
+# affimaticapp Operator Runbook
 
 ## Local stack
 

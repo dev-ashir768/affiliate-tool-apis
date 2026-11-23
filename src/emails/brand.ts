@@ -1,7 +1,7 @@
 /** Brand tokens aligned with portal `globals.css` (oklch → hex for email clients). */
 export const emailBrand = {
-  name: "influxa",
-  productName: "influxa",
+  name: "affimaticapp",
+  productName: "affimaticapp",
   primary: "#E0232A",
   primaryDark: "#B81B21",
   foreground: "#2C2928",
