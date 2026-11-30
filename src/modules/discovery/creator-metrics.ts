@@ -28,6 +28,8 @@ export type MarketplaceMetrics = {
   gpmAmount: string | null;
   gpmCurrency: string | null;
   gpmRange: string | null;
+  avgEcVideoViewCount: number | null;
+  videoPostCount: number | null;
   contactEmail: string | null;
   categories: string[];
   bio: string | null;
@@ -289,6 +291,21 @@ export function normalizeMarketplaceCreator(
     gmvCurrency: gmv.currency ?? gmvRangeInfo.currency,
   });
 
+  const avgEcVideoViewCount = asInt(
+    raw.avg_ec_video_view_count ??
+      raw.avg_video_views ??
+      raw.avg_ec_video_play_cnt ??
+      asRecord(raw.ec_video_avg_view)?.value,
+  );
+  const videoPostCount = asInt(
+    raw.ec_video_publish_cnt ??
+      raw.video_publish_cnt ??
+      raw.content_video_count ??
+      raw.post_count ??
+      raw.video_count ??
+      asRecord(raw.post_rate)?.count,
+  );
+
   return {
     handle,
     displayName:
@@ -316,6 +333,8 @@ export function normalizeMarketplaceCreator(
     gpmAmount: gpmMoney.amount,
     gpmCurrency: gpmMoney.currency ?? gpmRangeInfo.currency,
     gpmRange: gpmRangeInfo.range,
+    avgEcVideoViewCount,
+    videoPostCount,
     contactEmail: extractContactEmail(raw),
     categories,
     bio: bioText ?? gmvSummary,
@@ -343,6 +362,8 @@ export function metricsUpdateData(m: MarketplaceMetrics) {
     gpmAmount: m.gpmAmount ?? undefined,
     gpmCurrency: m.gpmCurrency ?? undefined,
     gpmRange: m.gpmRange ?? undefined,
+    avgEcVideoViewCount: m.avgEcVideoViewCount ?? undefined,
+    videoPostCount: m.videoPostCount ?? undefined,
     metricsRaw: m.metricsRaw ?? undefined,
     metricsSyncedAt: m.metricsSyncedAt,
   };
@@ -366,6 +387,8 @@ export function metricsCreateData(m: MarketplaceMetrics) {
     gpmAmount: m.gpmAmount,
     gpmCurrency: m.gpmCurrency,
     gpmRange: m.gpmRange,
+    avgEcVideoViewCount: m.avgEcVideoViewCount,
+    videoPostCount: m.videoPostCount,
     metricsRaw: m.metricsRaw ?? undefined,
     metricsSyncedAt: m.metricsSyncedAt,
   };

@@ -140,9 +140,64 @@ function bumpCurrency(
   map.set(key, prev);
 }
 
+function inviteContainsProduct(
+  products: unknown,
+  productId: string,
+): boolean {
+  if (!Array.isArray(products)) return false;
+  return products.some((p) => {
+    if (!p || typeof p !== "object") return false;
+    const id = (p as { id?: unknown }).id;
+    return id != null && String(id) === productId;
+  });
+}
+
+function sampleMatchesProduct(
+  row: { externalProductId: string | null; products: unknown },
+  productId: string,
+): boolean {
+  if (row.externalProductId && row.externalProductId === productId) return true;
+  return inviteContainsProduct(row.products, productId);
+}
+
+function videoPostCountFromMetrics(raw: unknown): number | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const candidates = [
+    r.ec_video_publish_cnt,
+    r.video_publish_cnt,
+    r.content_video_count,
+    r.post_count,
+    r.video_count,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "number" && Number.isFinite(c)) return Math.round(c);
+    if (typeof c === "string" && c.trim() && Number.isFinite(Number(c))) {
+      return Math.round(Number(c));
+    }
+  }
+  return null;
+}
+
+function dayKey(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+function bumpDay(map: Map<string, number>, date: Date | null | undefined) {
+  if (!date) return;
+  const key = dayKey(date);
+  map.set(key, (map.get(key) ?? 0) + 1);
+}
+
 export async function analyticsOverview(
   organizationId: string,
-  range?: { from?: string; to?: string; shopId?: string; campaignId?: string },
+  range?: {
+    from?: string;
+    to?: string;
+    shopId?: string;
+    campaignId?: string;
+    productId?: string;
+  },
 ) {
   const orderedAt: { gte?: Date; lte?: Date } = {};
   const createdAt: { gte?: Date; lte?: Date } = {};
@@ -164,8 +219,11 @@ export async function analyticsOverview(
   const hasRange = Object.keys(orderedAt).length > 0;
   const shopId = range?.shopId?.trim() || undefined;
   const campaignId = range?.campaignId?.trim() || undefined;
+  const productId = range?.productId?.trim() || undefined;
   const shopFilter = shopId ? { shopId } : {};
   const campaignFilter = campaignId ? { campaignId } : {};
+  const seriesSince =
+    orderedAt.gte ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
   const funnelPromise = Promise.all([
     prisma.creator.count({ where: { organizationId } }),
@@ -248,7 +306,7 @@ export async function analyticsOverview(
           ? { orderedAt }
           : {
               orderedAt: {
-                gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+                gte: seriesSince,
               },
             }),
       },
@@ -256,7 +314,7 @@ export async function analyticsOverview(
       orderBy: { orderedAt: "asc" },
       take: 5000,
     }),
-    prisma.creatorImMessage.count({
+    prisma.creatorImMessage.findMany({
       where: {
         direction: "OUTBOUND",
         status: "SENT",
@@ -264,37 +322,45 @@ export async function analyticsOverview(
           organizationId,
           ...shopFilter,
         },
-        ...(hasRange ? { createdAt } : {}),
+        createdAt: hasRange ? createdAt : { gte: seriesSince },
       },
+      select: { createdAt: true },
+      take: 5000,
     }),
-    prisma.affiliateInvite.count({
+    prisma.affiliateInvite.findMany({
       where: {
         organizationId,
-        status: { in: ["SENT", "PARTIAL"] },
+        status: { in: ["SENT", "PARTIAL", "QUEUED"] },
         ...shopFilter,
         ...campaignFilter,
-        ...(hasRange ? { createdAt } : {}),
+        ...(hasRange ? { createdAt } : { createdAt: { gte: seriesSince } }),
       },
+      select: { id: true, products: true, createdAt: true, status: true },
+      take: 5000,
     }),
-    prisma.sampleRequest.count({
+    prisma.sampleRequest.findMany({
       where: {
         organizationId,
         ...shopFilter,
         ...(hasRange ? { createdAt } : {}),
       },
-    }),
-    prisma.sampleRequest.count({
-      where: {
-        organizationId,
-        status: { in: ["APPROVED", "FULFILLING", "FULFILLED"] },
-        ...shopFilter,
-        ...(hasRange ? { createdAt } : {}),
+      select: {
+        status: true,
+        createdAt: true,
+        externalProductId: true,
+        products: true,
       },
+      take: 5000,
     }),
     prisma.creator.aggregate({
       where: { organizationId, unitsSold: { not: null } },
       _sum: { unitsSold: true },
       _count: true,
+    }),
+    prisma.creator.findMany({
+      where: { organizationId, metricsSyncedAt: { not: null } },
+      select: { metricsRaw: true },
+      take: 5000,
     }),
   ]);
 
@@ -335,25 +401,59 @@ export async function analyticsOverview(
       invited,
       active,
       orderSeriesRows,
-      dmsSent,
-      targetCollabsSent,
-      sampleRequests,
-      samplesApproved,
+      dmSeriesRows,
+      inviteRows,
+      sampleRows,
       unitsAgg,
+      creatorsWithMetricsRaw,
     ],
     marketplaceCreators,
   ] = await Promise.all([funnelPromise, marketplacePromise]);
 
+  const filteredInvites = productId
+    ? inviteRows.filter((r) => inviteContainsProduct(r.products, productId))
+    : inviteRows;
+  const filteredSamples = productId
+    ? sampleRows.filter((r) => sampleMatchesProduct(r, productId))
+    : sampleRows;
+
+  const dmsSent = dmSeriesRows.length;
+  const targetCollabsSent = filteredInvites.filter((r) =>
+    r.status === "SENT" || r.status === "PARTIAL",
+  ).length;
+  const sampleRequests = filteredSamples.length;
+  const samplesApproved = filteredSamples.filter((r) =>
+    ["APPROVED", "FULFILLING", "FULFILLED"].includes(r.status),
+  ).length;
+
+  let creatorsWithPosts = 0;
+  for (const c of creatorsWithMetricsRaw) {
+    const posts = videoPostCountFromMetrics(c.metricsRaw);
+    if (posts != null && posts > 0) creatorsWithPosts += 1;
+  }
+
   const gmvByDayMap = new Map<string, number>();
   for (const row of orderSeriesRows) {
     if (!row.orderedAt) continue;
-    const key = row.orderedAt.toISOString().slice(0, 10);
+    const key = dayKey(row.orderedAt);
     gmvByDayMap.set(key, (gmvByDayMap.get(key) ?? 0) + row.gmvCents);
   }
   const gmvByDay = [...gmvByDayMap.entries()].map(([date, gmvCents]) => ({
     date,
     gmvCents,
   }));
+
+  const dmsByDayMap = new Map<string, number>();
+  for (const row of dmSeriesRows) bumpDay(dmsByDayMap, row.createdAt);
+  const invitesByDayMap = new Map<string, number>();
+  for (const row of filteredInvites) bumpDay(invitesByDayMap, row.createdAt);
+  const samplesByDayMap = new Map<string, number>();
+  for (const row of filteredSamples) bumpDay(samplesByDayMap, row.createdAt);
+
+  const toSeries = (map: Map<string, number>) =>
+    [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, count]) => ({ date, count }));
 
   const shopGmvCents = orderAgg._sum.gmvCents ?? 0;
   const shopCurrencyMap = new Map<string, CurrencyBucket>();
@@ -511,9 +611,13 @@ export async function analyticsOverview(
       to: range?.to ?? null,
       shopId: shopId ?? null,
       campaignId: campaignId ?? null,
+      productId: productId ?? null,
     },
     charts: {
       gmvByDay,
+      dmsByDay: toSeries(dmsByDayMap),
+      invitesByDay: toSeries(invitesByDayMap),
+      samplesByDay: toSeries(samplesByDayMap),
     },
     funnel: {
       creators: creatorCount,
@@ -526,6 +630,7 @@ export async function analyticsOverview(
       sampleRequests,
       samplesApproved,
       creatorsWithUnits: unitsAgg._count,
+      creatorsWithPosts,
       affiliateUnitsSold: unitsAgg._sum.unitsSold ?? 0,
       orders: orderAgg._count,
       /** @deprecated Prefer gmv.shop.gmvCents — shop-attributed order GMV only. */

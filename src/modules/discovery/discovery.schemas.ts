@@ -40,6 +40,17 @@ export const discoverySearchSchema = z.object({
   unitsSoldRange: tikTokUnitsSoldRangeSchema.optional(),
   /** Legacy substring match on stored gmvRange labels. */
   gmvRangeContains: z.string().trim().max(40).optional(),
+  /** Minimum average EC video views. */
+  minAvgViews: z.coerce.number().int().nonnegative().optional(),
+  /** Minimum video/post count (post-rate proxy). */
+  minVideoPosts: z.coerce.number().int().nonnegative().optional(),
+  /**
+   * GMV metrics window: keeps creators whose marketplace metrics were synced
+   * within the last N days (30 / 60 / 90). Complements gmvRange bands.
+   */
+  gmvWindowDays: z.coerce.number().int().refine((n) => [30, 60, 90].includes(n), {
+    message: "gmvWindowDays must be 30, 60, or 90",
+  }).optional(),
   hasEmail: z
     .union([z.literal("true"), z.literal("false"), z.boolean()])
     .optional()

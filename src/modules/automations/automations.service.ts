@@ -39,13 +39,69 @@ type InviteStepConfig = {
     commissionPercent: number;
     shopAdsCommissionPercent?: number;
   }>;
+  onlyIfNoResponse?: boolean;
 };
 
 type ImStepConfig = {
   kind: "CREATOR_IM";
   delayMinutes: number;
   bodyText: string;
+  onlyIfNoResponse?: boolean;
 };
+
+/** Creators who replied via TikTok IM after the run started. */
+async function creatorsWithImReplySince(
+  organizationId: string,
+  creatorIds: string[],
+  since: Date,
+  shopId?: string | null,
+): Promise<Set<string>> {
+  if (creatorIds.length === 0) return new Set();
+  const rows = await prisma.creatorImMessage.findMany({
+    where: {
+      direction: "INBOUND",
+      createdAt: { gte: since },
+      conversation: {
+        organizationId,
+        creatorId: { in: creatorIds },
+        ...(shopId ? { shopId } : {}),
+      },
+    },
+    select: { conversation: { select: { creatorId: true } } },
+    take: 5000,
+  });
+  const out = new Set<string>();
+  for (const row of rows) {
+    if (row.conversation.creatorId) out.add(row.conversation.creatorId);
+  }
+  return out;
+}
+
+async function filterCreatorsForNoResponse(input: {
+  organizationId: string;
+  creatorIds: string[];
+  shopId: string | null;
+  since: Date | null;
+  onlyIfNoResponse?: boolean;
+}): Promise<{ creatorIds: string[]; skippedResponded: number }> {
+  if (!input.onlyIfNoResponse || !input.since) {
+    return { creatorIds: input.creatorIds, skippedResponded: 0 };
+  }
+  const replied = await creatorsWithImReplySince(
+    input.organizationId,
+    input.creatorIds,
+    input.since,
+    input.shopId,
+  );
+  if (replied.size === 0) {
+    return { creatorIds: input.creatorIds, skippedResponded: 0 };
+  }
+  const creatorIds = input.creatorIds.filter((id) => !replied.has(id));
+  return {
+    creatorIds,
+    skippedResponded: input.creatorIds.length - creatorIds.length,
+  };
+}
 
 type StepConfig = EmailStepConfig | InviteStepConfig | ImStepConfig;
 
@@ -425,6 +481,7 @@ async function executeInviteStep(input: {
   campaignId: string | null;
   creatorIds: string[];
   config: InviteStepConfig;
+  runStartedAt: Date | null;
 }) {
   if (!input.shopId) {
     throw new AppError(
@@ -432,6 +489,25 @@ async function executeInviteStep(input: {
       "shopId required for AFFILIATE_INVITE step",
       400,
     );
+  }
+
+  const filtered = await filterCreatorsForNoResponse({
+    organizationId: input.organizationId,
+    creatorIds: input.creatorIds,
+    shopId: input.shopId,
+    since: input.runStartedAt,
+    onlyIfNoResponse: input.config.onlyIfNoResponse,
+  });
+  if (filtered.creatorIds.length === 0) {
+    return {
+      inviteId: null,
+      status: "SKIPPED",
+      sent: 0,
+      failed: 0,
+      conflicts: null,
+      skipped: filtered.skippedResponded,
+      skippedResponded: filtered.skippedResponded,
+    };
   }
 
   const result = await createAffiliateInvite(
@@ -447,7 +523,7 @@ async function executeInviteStep(input: {
       hasFreeSample: input.config.hasFreeSample,
       sampleApprovalExempt: input.config.sampleApprovalExempt,
       products: input.config.products,
-      creatorIds: input.creatorIds,
+      creatorIds: filtered.creatorIds,
       sync: true,
     },
   );
@@ -459,6 +535,7 @@ async function executeInviteStep(input: {
     failed: result.failed,
     conflicts: result.conflicts,
     skipped: result.skipped,
+    skippedResponded: filtered.skippedResponded,
   };
 }
 
@@ -468,6 +545,7 @@ async function executeImStep(input: {
   shopId: string | null;
   creatorIds: string[];
   config: ImStepConfig;
+  runStartedAt: Date | null;
 }) {
   if (!input.shopId) {
     throw new AppError(
@@ -477,12 +555,20 @@ async function executeImStep(input: {
     );
   }
 
+  const filtered = await filterCreatorsForNoResponse({
+    organizationId: input.organizationId,
+    creatorIds: input.creatorIds,
+    shopId: input.shopId,
+    since: input.runStartedAt,
+    onlyIfNoResponse: input.config.onlyIfNoResponse,
+  });
+
   let sent = 0;
   let failed = 0;
-  let skipped = 0;
+  let skipped = filtered.skippedResponded;
   const errors: Array<{ creatorId: string; error: string }> = [];
 
-  for (const creatorId of input.creatorIds) {
+  for (const creatorId of filtered.creatorIds) {
     const creator = await prisma.creator.findFirst({
       where: { id: creatorId, organizationId: input.organizationId },
       select: {
@@ -525,7 +611,13 @@ async function executeImStep(input: {
     await delay(IM_PACING_MS);
   }
 
-  return { sent, failed, skipped, errors: errors.slice(0, 20) };
+  return {
+    sent,
+    failed,
+    skipped,
+    skippedResponded: filtered.skippedResponded,
+    errors: errors.slice(0, 20),
+  };
 }
 
 async function finalizeRun(runId: string) {
@@ -614,6 +706,7 @@ export async function processAutomationStepJob(input: {
         shopId: run.shopId,
         creatorIds: run.creatorIds,
         config,
+        runStartedAt: run.startedAt,
       });
     } else {
       result = await executeInviteStep({
@@ -624,6 +717,7 @@ export async function processAutomationStepJob(input: {
         campaignId: run.campaignId,
         creatorIds: run.creatorIds,
         config,
+        runStartedAt: run.startedAt,
       });
     }
 

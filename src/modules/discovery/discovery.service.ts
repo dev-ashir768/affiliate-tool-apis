@@ -49,6 +49,8 @@ type DiscoveryRow = {
   contactEmail?: string | null;
   metricsRaw?: unknown;
   metricsSyncedAt?: Date | null;
+  avgEcVideoViewCount?: number | null;
+  videoPostCount?: number | null;
 };
 
 type StringFilter = { contains: string; mode: "insensitive" };
@@ -70,6 +72,9 @@ type DiscoveryWhere = {
   unitsSold?: IntFilter;
   gmvCents?: IntFilter;
   gmvRange?: StringFilter;
+  avgEcVideoViewCount?: IntFilter;
+  videoPostCount?: IntFilter;
+  metricsSyncedAt?: { gte?: Date };
   contactEmail?: { not: null } | null;
   OR?: DiscoveryWhereClause[];
   AND?: Array<{ OR: DiscoveryWhereClause[] } | DiscoveryWhereClause>;
@@ -199,7 +204,9 @@ function toProfile(row: DiscoveryRow) {
     source: row.source,
     enabled: row.enabled,
     creatorLevel: extras.creatorLevel,
-    avgEcVideoViewCount: extras.avgEcVideoViewCount,
+    avgEcVideoViewCount:
+      row.avgEcVideoViewCount ?? extras.avgEcVideoViewCount,
+    videoPostCount: row.videoPostCount ?? null,
     avgEcLiveUv: extras.avgEcLiveUv,
     majorGender: extras.majorGender,
     majorGenderPct: extras.majorGenderPct,
@@ -255,6 +262,9 @@ export async function searchDiscovery(params: {
   gmvRange?: string;
   unitsSoldRange?: string;
   gmvRangeContains?: string;
+  minAvgViews?: number;
+  minVideoPosts?: number;
+  gmvWindowDays?: 30 | 60 | 90 | number;
   hasEmail?: boolean;
   /** true = only CRM-saved handles; false = not yet saved for this org. */
   savedToCrm?: boolean;
@@ -264,11 +274,13 @@ export async function searchDiscovery(params: {
   enabledOnly?: boolean;
   organizationId?: string;
 }) {
-  // CRM save state is org-scoped — Meili can't filter it; use Postgres.
-  const meili =
-    params.savedToCrm == null
-      ? await searchDiscoveryInMeili(params)
-      : null;
+  // Org CRM state + view/post filters need Postgres (or Meili attrs not ready).
+  const forcePostgres =
+    params.savedToCrm != null ||
+    params.minAvgViews != null ||
+    params.minVideoPosts != null ||
+    params.gmvWindowDays != null;
+  const meili = !forcePostgres ? await searchDiscoveryInMeili(params) : null;
   if (meili) {
     if (meili.ids.length === 0) {
       return {
@@ -319,6 +331,19 @@ export async function searchDiscovery(params: {
   }
   if (params.minGmvCents != null) {
     where.gmvCents = { gte: params.minGmvCents };
+  }
+  if (params.minAvgViews != null) {
+    where.avgEcVideoViewCount = { gte: params.minAvgViews };
+  }
+  if (params.minVideoPosts != null) {
+    where.videoPostCount = { gte: params.minVideoPosts };
+  }
+  if (params.gmvWindowDays != null) {
+    const days = Number(params.gmvWindowDays);
+    if ([30, 60, 90].includes(days)) {
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      where.metricsSyncedAt = { gte: since };
+    }
   }
   if (params.gmvRange && isTikTokGmvRange(params.gmvRange)) {
     andClauses.push(gmvBandWhere(params.gmvRange));

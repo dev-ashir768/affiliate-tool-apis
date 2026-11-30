@@ -98,6 +98,14 @@ export const CONVERSATION_UNREAD_NEWEST_PATH =
   "/affiliate_seller/202412/conversations/messages/list/newest";
 
 /**
+ * Upload Message Image (required before sending IMAGE IM).
+ * @see https://partner.tiktokshop.com/docv2/page/upload-message-image-202511
+ * Scope: seller.affiliate_messages.write
+ */
+export const CONVERSATION_IMAGE_UPLOAD_PATH =
+  "/affiliate_seller/202511/images/upload";
+
+/**
  * Seller affiliate-attributed orders (creator GMV attribution).
  * @see https://partner.tiktokshop.com/docv2/page/search-seller-affiliate-orders-202410
  * Scope: seller.affiliate_collaboration.read
@@ -1191,25 +1199,146 @@ export async function listTikTokConversationMessages(input: {
   };
 }
 
+export async function uploadTikTokImImage(input: {
+  credentials: TikTokShopCredentials;
+  bytes: Buffer;
+  filename: string;
+  contentType: string;
+}): Promise<{ url: string; width: number; height: number }> {
+  const { credentials } = input;
+  let lastBody: TikTokOpenApiErrorBody | null = null;
+  let lastStatus = 0;
+  let lastRetryAfter: number | null = null;
+  const path = CONVERSATION_IMAGE_UPLOAD_PATH;
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    await paceRequests();
+
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const query: Record<string, string> = {
+      app_key: credentials.appKey,
+      timestamp,
+      shop_cipher: credentials.shopCipher,
+    };
+    // Multipart body is excluded from the signature (empty string).
+    query.sign = signTikTokRequest({
+      appSecret: credentials.appSecret,
+      path,
+      query,
+      body: "",
+    });
+
+    const form = new FormData();
+    form.append(
+      "data",
+      new Blob([new Uint8Array(input.bytes)], { type: input.contentType }),
+      input.filename || "image.jpg",
+    );
+
+    const qs = new URLSearchParams(query).toString();
+    const url = `${env.TIKTOK_SHOP_OPENAPI_BASE_URL}${path}?${qs}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "x-tts-access-token": credentials.accessToken,
+      },
+      body: form,
+    });
+
+    const json = (await res.json().catch(() => null)) as {
+      code?: number;
+      message?: string;
+      data?: { url?: string; width?: number; height?: number };
+      request_id?: string;
+    } | null;
+
+    lastStatus = res.status;
+    lastBody = json;
+    lastRetryAfter = parseRetryAfterSec(res.headers.get("retry-after"));
+
+    if (res.ok && json && json.code === 0 && json.data?.url) {
+      return {
+        url: json.data.url,
+        width:
+          typeof json.data.width === "number" && Number.isFinite(json.data.width)
+            ? Math.round(json.data.width)
+            : 1,
+        height:
+          typeof json.data.height === "number" &&
+          Number.isFinite(json.data.height)
+            ? Math.round(json.data.height)
+            : 1,
+      };
+    }
+
+    const mapped = mapTikTokOpenApiError({
+      httpStatus: res.status,
+      body: json,
+      path,
+    });
+    const retryable = isRetryableTikTokError(mapped, json?.code);
+    const canRetry = retryable && attempt < MAX_ATTEMPTS - 1;
+
+    logger.error("tiktok image upload failed", {
+      path,
+      status: res.status,
+      code: json?.code,
+      message: json?.message,
+      requestId: json?.request_id,
+      attempt: attempt + 1,
+      retryable,
+    });
+
+    if (canRetry) {
+      await delay(backoffMs(attempt, lastRetryAfter));
+      continue;
+    }
+
+    throwMappedTikTokError({
+      httpStatus: res.status,
+      body: json,
+      path,
+      retryAfterSec: lastRetryAfter,
+    });
+  }
+
+  throwMappedTikTokError({
+    httpStatus: lastStatus || 502,
+    body: lastBody,
+    path,
+    retryAfterSec: lastRetryAfter,
+  });
+}
+
 export async function sendTikTokImMessage(input: {
   credentials: TikTokShopCredentials;
   conversationId: string;
   text?: string;
   /** Send a TikTok product card (OpenAPI PRODUCT_CARD). */
   productId?: string;
+  /** Send IMAGE after Upload Message Image. */
+  image?: { url: string; width: number; height: number };
 }): Promise<{ messageId: string | null; msgType: string }> {
   const productId = input.productId?.trim();
   const text = input.text?.trim();
+  const image = input.image;
 
   let msgType = "TEXT";
   let content: string;
-  if (productId) {
+  if (image?.url) {
+    msgType = "IMAGE";
+    content = JSON.stringify({
+      url: image.url,
+      width: Math.max(1, Math.round(image.width)),
+      height: Math.max(1, Math.round(image.height)),
+    });
+  } else if (productId) {
     msgType = "PRODUCT_CARD";
     content = JSON.stringify({ product_id: productId });
   } else if (text) {
     content = JSON.stringify({ content: text });
   } else {
-    throw new Error("TikTok IM send requires text or productId");
+    throw new Error("TikTok IM send requires text, productId, or image");
   }
 
   const data = await tikTokFetch<{ message_id?: string }>(

@@ -9,8 +9,18 @@ import {
   listTikTokNewestUnread,
   markTikTokConversationsRead,
   sendTikTokImMessage,
+  uploadTikTokImImage,
 } from "../../lib/tiktok-shop/client.js";
 import { getShopOpenApiCredentials } from "../shops/tiktok-oauth.service.js";
+
+const IMAGE_MIME_OK = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+]);
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 function toConversation(row: {
   id: string;
@@ -417,7 +427,13 @@ export async function sendConversationMessage(
   organizationId: string,
   actorUserId: string | undefined,
   conversationId: string,
-  input: { text?: string; productId?: string },
+  input: {
+    text?: string;
+    productId?: string;
+    imageBase64?: string;
+    imageMimeType?: string;
+    imageFilename?: string;
+  },
 ) {
   const local = await prisma.creatorConversation.findFirst({
     where: { id: conversationId, organizationId },
@@ -426,19 +442,76 @@ export async function sendConversationMessage(
 
   const text = input.text?.trim() || undefined;
   const productId = input.productId?.trim() || undefined;
-  if (!text && !productId) {
-    throw new AppError("VALIDATION_ERROR", "Provide text or productId", 400);
+  const imageBase64 = input.imageBase64?.trim() || undefined;
+  if (!text && !productId && !imageBase64) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Provide text, productId, or image",
+      400,
+    );
   }
 
   const { credentials } = await assertOAuthShop(organizationId, local.shopId);
 
-  const msgType = productId ? "PRODUCT_CARD" : "TEXT";
-  const contentText = productId
-    ? `Product card: ${productId}`
-    : (text as string);
-  const contentRaw = productId
-    ? JSON.stringify({ product_id: productId })
-    : JSON.stringify({ content: text });
+  let image:
+    | { url: string; width: number; height: number }
+    | undefined;
+  if (imageBase64) {
+    const mime = (input.imageMimeType ?? "image/jpeg").toLowerCase().trim();
+    if (!IMAGE_MIME_OK.has(mime)) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Image must be jpg, png, gif, or webp",
+        400,
+      );
+    }
+    const raw = imageBase64.includes(",")
+      ? imageBase64.slice(imageBase64.indexOf(",") + 1)
+      : imageBase64;
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(raw, "base64");
+    } catch {
+      throw new AppError("VALIDATION_ERROR", "Invalid imageBase64", 400);
+    }
+    if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Image must be between 1 byte and 10MB",
+        400,
+      );
+    }
+    const ext =
+      mime === "image/png"
+        ? "png"
+        : mime === "image/gif"
+          ? "gif"
+          : mime === "image/webp"
+            ? "webp"
+            : "jpg";
+    image = await uploadTikTokImImage({
+      credentials,
+      bytes,
+      filename: input.imageFilename?.trim() || `im.${ext}`,
+      contentType: mime === "image/jpg" ? "image/jpeg" : mime,
+    });
+  }
+
+  const msgType = image ? "IMAGE" : productId ? "PRODUCT_CARD" : "TEXT";
+  const contentText = image
+    ? `Image: ${image.url}`
+    : productId
+      ? `Product card: ${productId}`
+      : (text as string);
+  const contentRaw = image
+    ? JSON.stringify({
+        url: image.url,
+        width: image.width,
+        height: image.height,
+      })
+    : productId
+      ? JSON.stringify({ product_id: productId })
+      : JSON.stringify({ content: text });
 
   const pending = await prisma.creatorImMessage.create({
     data: {
@@ -458,6 +531,7 @@ export async function sendConversationMessage(
       conversationId: local.externalConversationId,
       text,
       productId,
+      image,
     });
 
     const updated = await prisma.creatorImMessage.update({
@@ -559,4 +633,28 @@ export async function getNewestUnread(
   const { credentials } = await assertOAuthShop(organizationId, shopId);
   const items = await listTikTokNewestUnread({ credentials });
   return { items };
+}
+
+/** Local cached unread total for nav badge (no TikTok round-trip). */
+export async function getUnreadBadgeCount(
+  organizationId: string,
+  shopId?: string,
+) {
+  const where = {
+    organizationId,
+    ...(shopId ? { shopId } : {}),
+    unreadCount: { gt: 0 },
+  };
+  const [agg, conversationsWithUnread] = await Promise.all([
+    prisma.creatorConversation.aggregate({
+      where,
+      _sum: { unreadCount: true },
+    }),
+    prisma.creatorConversation.count({ where }),
+  ]);
+  return {
+    unreadCount: agg._sum.unreadCount ?? 0,
+    conversationsWithUnread,
+    shopId: shopId ?? null,
+  };
 }

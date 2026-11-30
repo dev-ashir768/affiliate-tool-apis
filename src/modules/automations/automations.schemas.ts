@@ -30,12 +30,18 @@ const inviteStepSchema = z.object({
   hasFreeSample: z.boolean().optional(),
   sampleApprovalExempt: z.boolean().optional(),
   products: z.array(inviteProductSchema).min(1).max(100),
+  /**
+   * When true, skip creators who already sent an inbound TikTok IM
+   * after this automation run started (no-response follow-up).
+   */
+  onlyIfNoResponse: z.boolean().optional().default(false),
 });
 
 const imStepSchema = z.object({
   kind: z.literal("CREATOR_IM"),
   delayMinutes: z.number().int().min(0).max(60 * 24 * 14).default(0),
   bodyText: z.string().trim().min(1).max(2000),
+  onlyIfNoResponse: z.boolean().optional().default(false),
 });
 
 export const createAutomationRunSchema = z

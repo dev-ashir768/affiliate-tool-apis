@@ -13,6 +13,7 @@ import {
 } from "./messages.schemas.js";
 import {
   getNewestUnread,
+  getUnreadBadgeCount,
   listConversationMessages,
   markConversationsRead,
   openConversationWithCreator,
@@ -59,6 +60,19 @@ messagesRoutes.get("/unread", async (req, res, next) => {
       throw new AppError("VALIDATION_ERROR", "shopId is required", 400);
     }
     res.json(await getNewestUnread(req.auth.orgId, shopId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+messagesRoutes.get("/unread-count", async (req, res, next) => {
+  try {
+    if (!req.auth?.orgId) throw new AppError("UNAUTHORIZED", "Missing org", 401);
+    const shopId =
+      typeof req.query.shopId === "string" && req.query.shopId.trim()
+        ? req.query.shopId.trim()
+        : undefined;
+    res.json(await getUnreadBadgeCount(req.auth.orgId, shopId));
   } catch (err) {
     next(err);
   }
@@ -144,6 +158,9 @@ messagesRoutes.post(
           {
             text: req.body.text,
             productId: req.body.productId,
+            imageBase64: req.body.imageBase64,
+            imageMimeType: req.body.imageMimeType,
+            imageFilename: req.body.imageFilename,
           },
         ),
       );

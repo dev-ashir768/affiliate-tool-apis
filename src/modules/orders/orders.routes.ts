@@ -89,6 +89,10 @@ analyticsRoutes.get(
             typeof req.query.campaignId === "string"
               ? req.query.campaignId
               : undefined,
+          productId:
+            typeof req.query.productId === "string"
+              ? req.query.productId
+              : undefined,
         }),
       );
     } catch (err) {

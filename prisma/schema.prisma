@@ -838,6 +838,8 @@ model CreatorDiscoveryProfile {
   gpmAmount     String?
   gpmCurrency   String?
   gpmRange      String?
+  avgEcVideoViewCount Int?
+  videoPostCount Int?
   /// Opt-in contact email when TikTok returns it.
   contactEmail  String?
   /// Raw TikTok marketplace creator payload (forward-compatible).
@@ -859,6 +861,8 @@ model CreatorDiscoveryProfile {
   @@index([enabled])
   @@index([creatorOpenId])
   @@index([metricsSyncedAt])
+  @@index([avgEcVideoViewCount])
+  @@index([videoPostCount])
   @@index([source])
   @@index([enabled, region, followerCount])
   @@index([enabled, unitsSold])

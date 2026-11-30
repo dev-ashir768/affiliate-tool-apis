@@ -21,11 +21,26 @@ export const sendImMessageSchema = z
     text: z.string().trim().min(1).max(2000).optional(),
     /** TikTok product id for PRODUCT_CARD messages. */
     productId: z.string().trim().min(1).max(64).optional(),
+    /** Base64 (optionally data-URL) image for IMAGE messages. */
+    imageBase64: z.string().min(1).max(14_000_000).optional(),
+    imageMimeType: z
+      .enum([
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/gif",
+        "image/webp",
+      ])
+      .optional(),
+    imageFilename: z.string().trim().min(1).max(120).optional(),
   })
-  .refine((v) => Boolean(v.text) || Boolean(v.productId), {
-    message: "Provide text or productId",
-    path: ["text"],
-  });
+  .refine(
+    (v) => Boolean(v.text) || Boolean(v.productId) || Boolean(v.imageBase64),
+    {
+      message: "Provide text, productId, or imageBase64",
+      path: ["text"],
+    },
+  );
 
 export const markReadSchema = z.object({
   shopId: z.string().min(1),
