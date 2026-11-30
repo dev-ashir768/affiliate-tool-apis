@@ -47,7 +47,8 @@ export function createApp() {
     express.raw({ type: "application/json" }),
     billingWebhookHandler
   );
-  app.use(express.json());
+  // IM image sends post base64 payloads (schema allows ~14MB); default 100kb is too small.
+  app.use(express.json({ limit: "16mb" }));
   app.use("/api/v1/auth", authRoutes);
   app.use("/api/v1/orgs", orgsRoutes);
   app.use("/api/v1/billing", billingRoutes);

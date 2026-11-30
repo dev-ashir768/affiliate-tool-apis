@@ -449,6 +449,12 @@ export async function analyticsOverview(
   for (const row of filteredInvites) bumpDay(invitesByDayMap, row.createdAt);
   const samplesByDayMap = new Map<string, number>();
   for (const row of filteredSamples) bumpDay(samplesByDayMap, row.createdAt);
+  const samplesApprovedByDayMap = new Map<string, number>();
+  for (const row of filteredSamples) {
+    if (["APPROVED", "FULFILLING", "FULFILLED"].includes(row.status)) {
+      bumpDay(samplesApprovedByDayMap, row.createdAt);
+    }
+  }
 
   const toSeries = (map: Map<string, number>) =>
     [...map.entries()]
@@ -618,6 +624,7 @@ export async function analyticsOverview(
       dmsByDay: toSeries(dmsByDayMap),
       invitesByDay: toSeries(invitesByDayMap),
       samplesByDay: toSeries(samplesByDayMap),
+      samplesApprovedByDay: toSeries(samplesApprovedByDayMap),
     },
     funnel: {
       creators: creatorCount,
