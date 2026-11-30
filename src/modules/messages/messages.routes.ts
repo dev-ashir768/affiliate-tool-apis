@@ -141,7 +141,10 @@ messagesRoutes.post(
           req.auth.orgId,
           req.auth.sub,
           String(req.params.id),
-          req.body.text,
+          {
+            text: req.body.text,
+            productId: req.body.productId,
+          },
         ),
       );
     } catch (err) {

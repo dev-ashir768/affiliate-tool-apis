@@ -1107,6 +1107,13 @@ function parseImContentText(type: string | null, contentRaw: string | null) {
     if (type === "PRODUCT_CARD" && parsed.product_id != null) {
       return `Product card: ${String(parsed.product_id)}`;
     }
+    if (type === "IMAGE") {
+      const url =
+        (typeof parsed.url === "string" && parsed.url) ||
+        (typeof parsed.image_url === "string" && parsed.image_url) ||
+        null;
+      return url ? `Image: ${url}` : "Image attachment";
+    }
     if (
       (type === "TARGET_COLLABORATION_CARD" ||
         type === "TARGET_INVITATION_CARD") &&
@@ -1187,21 +1194,36 @@ export async function listTikTokConversationMessages(input: {
 export async function sendTikTokImMessage(input: {
   credentials: TikTokShopCredentials;
   conversationId: string;
-  text: string;
-}): Promise<{ messageId: string | null }> {
-  const content = JSON.stringify({ content: input.text });
+  text?: string;
+  /** Send a TikTok product card (OpenAPI PRODUCT_CARD). */
+  productId?: string;
+}): Promise<{ messageId: string | null; msgType: string }> {
+  const productId = input.productId?.trim();
+  const text = input.text?.trim();
+
+  let msgType = "TEXT";
+  let content: string;
+  if (productId) {
+    msgType = "PRODUCT_CARD";
+    content = JSON.stringify({ product_id: productId });
+  } else if (text) {
+    content = JSON.stringify({ content: text });
+  } else {
+    throw new Error("TikTok IM send requires text or productId");
+  }
+
   const data = await tikTokFetch<{ message_id?: string }>(
     CONVERSATION_SEND_PATH(input.conversationId),
     {
       method: "POST",
       body: {
-        msg_type: "TEXT",
+        msg_type: msgType,
         content,
       },
       credentials: input.credentials,
     },
   );
-  return { messageId: data?.message_id ?? null };
+  return { messageId: data?.message_id ?? null, msgType };
 }
 
 export async function markTikTokConversationsRead(input: {

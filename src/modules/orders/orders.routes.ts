@@ -83,6 +83,12 @@ analyticsRoutes.get(
           from:
             typeof req.query.from === "string" ? req.query.from : undefined,
           to: typeof req.query.to === "string" ? req.query.to : undefined,
+          shopId:
+            typeof req.query.shopId === "string" ? req.query.shopId : undefined,
+          campaignId:
+            typeof req.query.campaignId === "string"
+              ? req.query.campaignId
+              : undefined,
         }),
       );
     } catch (err) {

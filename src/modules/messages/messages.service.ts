@@ -417,22 +417,36 @@ export async function sendConversationMessage(
   organizationId: string,
   actorUserId: string | undefined,
   conversationId: string,
-  text: string,
+  input: { text?: string; productId?: string },
 ) {
   const local = await prisma.creatorConversation.findFirst({
     where: { id: conversationId, organizationId },
   });
   if (!local) throw new AppError("NOT_FOUND", "Conversation not found", 404);
 
+  const text = input.text?.trim() || undefined;
+  const productId = input.productId?.trim() || undefined;
+  if (!text && !productId) {
+    throw new AppError("VALIDATION_ERROR", "Provide text or productId", 400);
+  }
+
   const { credentials } = await assertOAuthShop(organizationId, local.shopId);
+
+  const msgType = productId ? "PRODUCT_CARD" : "TEXT";
+  const contentText = productId
+    ? `Product card: ${productId}`
+    : (text as string);
+  const contentRaw = productId
+    ? JSON.stringify({ product_id: productId })
+    : JSON.stringify({ content: text });
 
   const pending = await prisma.creatorImMessage.create({
     data: {
       conversationId: local.id,
       direction: "OUTBOUND",
-      msgType: "TEXT",
-      contentText: text,
-      contentRaw: JSON.stringify({ content: text }),
+      msgType,
+      contentText,
+      contentRaw,
       status: "SENT",
       sentAt: new Date(),
     },
@@ -443,12 +457,14 @@ export async function sendConversationMessage(
       credentials,
       conversationId: local.externalConversationId,
       text,
+      productId,
     });
 
     const updated = await prisma.creatorImMessage.update({
       where: { id: pending.id },
       data: {
         externalMessageId: sent.messageId,
+        msgType: sent.msgType,
         status: "SENT",
         lastError: null,
       },
@@ -457,7 +473,7 @@ export async function sendConversationMessage(
     await prisma.creatorConversation.update({
       where: { id: local.id },
       data: {
-        lastMessagePreview: text.slice(0, 200),
+        lastMessagePreview: contentText.slice(0, 200),
         lastMessageAt: new Date(),
         lastSyncedAt: new Date(),
       },

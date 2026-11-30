@@ -16,9 +16,16 @@ export const createConversationSchema = z.object({
   creatorId: z.string().min(1),
 });
 
-export const sendImMessageSchema = z.object({
-  text: z.string().trim().min(1).max(2000),
-});
+export const sendImMessageSchema = z
+  .object({
+    text: z.string().trim().min(1).max(2000).optional(),
+    /** TikTok product id for PRODUCT_CARD messages. */
+    productId: z.string().trim().min(1).max(64).optional(),
+  })
+  .refine((v) => Boolean(v.text) || Boolean(v.productId), {
+    message: "Provide text or productId",
+    path: ["text"],
+  });
 
 export const markReadSchema = z.object({
   shopId: z.string().min(1),

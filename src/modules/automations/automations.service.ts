@@ -512,7 +512,7 @@ async function executeImStep(input: {
         input.organizationId,
         input.actorUserId,
         opened.conversation.id,
-        text,
+        { text },
       );
       sent += 1;
     } catch (err) {

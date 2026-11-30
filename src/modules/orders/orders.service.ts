@@ -142,7 +142,7 @@ function bumpCurrency(
 
 export async function analyticsOverview(
   organizationId: string,
-  range?: { from?: string; to?: string },
+  range?: { from?: string; to?: string; shopId?: string; campaignId?: string },
 ) {
   const orderedAt: { gte?: Date; lte?: Date } = {};
   const createdAt: { gte?: Date; lte?: Date } = {};
@@ -162,6 +162,10 @@ export async function analyticsOverview(
     }
   }
   const hasRange = Object.keys(orderedAt).length > 0;
+  const shopId = range?.shopId?.trim() || undefined;
+  const campaignId = range?.campaignId?.trim() || undefined;
+  const shopFilter = shopId ? { shopId } : {};
+  const campaignFilter = campaignId ? { campaignId } : {};
 
   const funnelPromise = Promise.all([
     prisma.creator.count({ where: { organizationId } }),
@@ -169,6 +173,7 @@ export async function analyticsOverview(
       where: {
         organizationId,
         status: "SENT",
+        ...campaignFilter,
         ...(hasRange ? { createdAt } : {}),
       },
     }),
@@ -176,6 +181,7 @@ export async function analyticsOverview(
       where: {
         organizationId,
         status: "FAILED",
+        ...campaignFilter,
         ...(hasRange ? { createdAt } : {}),
       },
     }),
@@ -183,6 +189,7 @@ export async function analyticsOverview(
       where: {
         organizationId,
         status: { in: ["PAID", "PENDING"] },
+        ...shopFilter,
         ...(hasRange ? { orderedAt } : {}),
       },
       _sum: { gmvCents: true },
@@ -201,6 +208,7 @@ export async function analyticsOverview(
       where: {
         organizationId,
         status: { in: ["PAID", "PENDING"] },
+        ...shopFilter,
         ...(hasRange ? { orderedAt } : {}),
       },
       _sum: { gmvCents: true },
@@ -209,6 +217,7 @@ export async function analyticsOverview(
     prisma.shopOrder.findMany({
       where: {
         organizationId,
+        ...shopFilter,
         ...(hasRange ? { orderedAt } : {}),
       },
       orderBy: { orderedAt: "desc" },
@@ -234,6 +243,7 @@ export async function analyticsOverview(
       where: {
         organizationId,
         status: { in: ["PAID", "PENDING"] },
+        ...shopFilter,
         ...(hasRange
           ? { orderedAt }
           : {
@@ -245,6 +255,46 @@ export async function analyticsOverview(
       select: { orderedAt: true, gmvCents: true },
       orderBy: { orderedAt: "asc" },
       take: 5000,
+    }),
+    prisma.creatorImMessage.count({
+      where: {
+        direction: "OUTBOUND",
+        status: "SENT",
+        conversation: {
+          organizationId,
+          ...shopFilter,
+        },
+        ...(hasRange ? { createdAt } : {}),
+      },
+    }),
+    prisma.affiliateInvite.count({
+      where: {
+        organizationId,
+        status: { in: ["SENT", "PARTIAL"] },
+        ...shopFilter,
+        ...campaignFilter,
+        ...(hasRange ? { createdAt } : {}),
+      },
+    }),
+    prisma.sampleRequest.count({
+      where: {
+        organizationId,
+        ...shopFilter,
+        ...(hasRange ? { createdAt } : {}),
+      },
+    }),
+    prisma.sampleRequest.count({
+      where: {
+        organizationId,
+        status: { in: ["APPROVED", "FULFILLING", "FULFILLED"] },
+        ...shopFilter,
+        ...(hasRange ? { createdAt } : {}),
+      },
+    }),
+    prisma.creator.aggregate({
+      where: { organizationId, unitsSold: { not: null } },
+      _sum: { unitsSold: true },
+      _count: true,
     }),
   ]);
 
@@ -285,6 +335,11 @@ export async function analyticsOverview(
       invited,
       active,
       orderSeriesRows,
+      dmsSent,
+      targetCollabsSent,
+      sampleRequests,
+      samplesApproved,
+      unitsAgg,
     ],
     marketplaceCreators,
   ] = await Promise.all([funnelPromise, marketplacePromise]);
@@ -454,6 +509,8 @@ export async function analyticsOverview(
     range: {
       from: range?.from ?? null,
       to: range?.to ?? null,
+      shopId: shopId ?? null,
+      campaignId: campaignId ?? null,
     },
     charts: {
       gmvByDay,
@@ -464,6 +521,12 @@ export async function analyticsOverview(
       active,
       outreachSent,
       outreachFailed,
+      dmsSent,
+      targetCollabsSent,
+      sampleRequests,
+      samplesApproved,
+      creatorsWithUnits: unitsAgg._count,
+      affiliateUnitsSold: unitsAgg._sum.unitsSold ?? 0,
       orders: orderAgg._count,
       /** @deprecated Prefer gmv.shop.gmvCents — shop-attributed order GMV only. */
       gmvCents: shopGmvCents,
