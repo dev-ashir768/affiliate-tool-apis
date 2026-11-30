@@ -1676,19 +1676,33 @@ export async function searchSampleApplications(input: {
   };
 }
 
+export type SampleRejectReason =
+  | "NOT_MATCH"
+  | "OFFLINE"
+  | "OUT_OF_STOCK"
+  | "OTHER";
+
 export async function reviewSampleApplication(input: {
   credentials: TikTokShopCredentials;
   applicationId: string;
   /** approve | reject */
   reviewResult: "APPROVE" | "REJECT";
-  reason?: string | null;
+  /** Required by TikTok when reviewResult is REJECT. */
+  rejectReason?: SampleRejectReason | null;
 }): Promise<{ ok: true }> {
+  if (input.reviewResult === "REJECT" && !input.rejectReason) {
+    throw new Error(
+      "rejectReason is required when rejecting a sample (NOT_MATCH | OFFLINE | OUT_OF_STOCK | OTHER)",
+    );
+  }
   await tikTokFetch(SAMPLE_APPLICATION_REVIEW_PATH(input.applicationId), {
     method: "POST",
     credentials: input.credentials,
     body: {
       review_result: input.reviewResult,
-      ...(input.reason?.trim() ? { reject_reason: input.reason.trim() } : {}),
+      ...(input.reviewResult === "REJECT" && input.rejectReason
+        ? { reject_reason: input.rejectReason }
+        : {}),
     },
   });
   return { ok: true };

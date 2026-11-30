@@ -104,6 +104,7 @@ samplesRoutes.post(
       res.json(
         await reviewSampleRequest(req.auth.orgId, String(req.params.id), {
           action: req.body.action,
+          rejectReason: req.body.rejectReason,
           note: req.body.note,
           actorUserId: req.auth.sub,
         }),

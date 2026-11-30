@@ -278,6 +278,7 @@ export async function reviewSampleRequest(
   sampleId: string,
   input: {
     action: "APPROVE" | "REJECT";
+    rejectReason?: "NOT_MATCH" | "OFFLINE" | "OUT_OF_STOCK" | "OTHER";
     note?: string | null;
     actorUserId?: string;
   },
@@ -293,6 +294,13 @@ export async function reviewSampleRequest(
       400,
     );
   }
+  if (input.action === "REJECT" && !input.rejectReason) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "rejectReason is required when rejecting (NOT_MATCH, OFFLINE, OUT_OF_STOCK, OTHER)",
+      400,
+    );
+  }
 
   if (row.externalApplicationId) {
     const credentials = await getShopOpenApiCredentials(
@@ -304,7 +312,7 @@ export async function reviewSampleRequest(
         credentials,
         applicationId: row.externalApplicationId,
         reviewResult: input.action,
-        reason: input.note,
+        rejectReason: input.rejectReason,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -319,11 +327,18 @@ export async function reviewSampleRequest(
   const nextStatus: SampleRequestStatus =
     input.action === "APPROVE" ? "APPROVED" : "REJECTED";
 
+  const reviewNoteParts = [
+    input.action === "REJECT" && input.rejectReason
+      ? `Reason: ${input.rejectReason}`
+      : null,
+    input.note?.trim() || null,
+  ].filter(Boolean);
+
   const updated = await sampleRequests.update({
     where: { id: row.id },
     data: {
       status: nextStatus,
-      reviewNote: input.note?.trim() || null,
+      reviewNote: reviewNoteParts.length ? reviewNoteParts.join(" — ") : null,
       reviewedAt: new Date(),
       lastError: null,
     },
