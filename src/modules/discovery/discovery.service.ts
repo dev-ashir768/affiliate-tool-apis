@@ -73,8 +73,6 @@ type DiscoveryWhere = {
   gmvCents?: IntFilter;
   gmvRange?: StringFilter;
   avgEcVideoViewCount?: IntFilter;
-  videoPostCount?: IntFilter;
-  metricsSyncedAt?: { gte?: Date };
   contactEmail?: { not: null } | null;
   OR?: DiscoveryWhereClause[];
   AND?: Array<{ OR: DiscoveryWhereClause[] } | DiscoveryWhereClause>;
@@ -263,8 +261,6 @@ export async function searchDiscovery(params: {
   unitsSoldRange?: string;
   gmvRangeContains?: string;
   minAvgViews?: number;
-  minVideoPosts?: number;
-  gmvWindowDays?: 30 | 60 | 90 | number;
   hasEmail?: boolean;
   /** true = only CRM-saved handles; false = not yet saved for this org. */
   savedToCrm?: boolean;
@@ -274,12 +270,9 @@ export async function searchDiscovery(params: {
   enabledOnly?: boolean;
   organizationId?: string;
 }) {
-  // Org CRM state + view/post filters need Postgres (or Meili attrs not ready).
+  // Org CRM state + avg-views column filter need Postgres.
   const forcePostgres =
-    params.savedToCrm != null ||
-    params.minAvgViews != null ||
-    params.minVideoPosts != null ||
-    params.gmvWindowDays != null;
+    params.savedToCrm != null || params.minAvgViews != null;
   const meili = !forcePostgres ? await searchDiscoveryInMeili(params) : null;
   if (meili) {
     if (meili.ids.length === 0) {
@@ -334,16 +327,6 @@ export async function searchDiscovery(params: {
   }
   if (params.minAvgViews != null) {
     where.avgEcVideoViewCount = { gte: params.minAvgViews };
-  }
-  if (params.minVideoPosts != null) {
-    where.videoPostCount = { gte: params.minVideoPosts };
-  }
-  if (params.gmvWindowDays != null) {
-    const days = Number(params.gmvWindowDays);
-    if ([30, 60, 90].includes(days)) {
-      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-      where.metricsSyncedAt = { gte: since };
-    }
   }
   if (params.gmvRange && isTikTokGmvRange(params.gmvRange)) {
     andClauses.push(gmvBandWhere(params.gmvRange));

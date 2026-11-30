@@ -41,19 +41,10 @@ export const discoverySearchSchema = z.object({
   /** Legacy substring match on stored gmvRange labels. */
   gmvRangeContains: z.string().trim().max(40).optional(),
   /**
-   * Local index filter on avg_ec_video_view_count.
-   * TikTok marketplace search uses content_performance.avg_video_views (0–100000).
+   * Filter on stored avg_ec_video_view_count (official response field).
+   * Sync uses content_performance.avg_video_views (0–100000).
    */
   minAvgViews: z.coerce.number().int().min(0).max(100_000).optional(),
-  /** Local index filter on stored video publish count (not an official search filter). */
-  minVideoPosts: z.coerce.number().int().nonnegative().optional(),
-  /**
-   * Local freshness: metricsSyncedAt within N days.
-   * Official Marketplace GMV/performance data is always last-30-days.
-   */
-  gmvWindowDays: z.coerce.number().int().refine((n) => [30, 60, 90].includes(n), {
-    message: "gmvWindowDays must be 30, 60, or 90",
-  }).optional(),
   hasEmail: z
     .union([z.literal("true"), z.literal("false"), z.boolean()])
     .optional()
