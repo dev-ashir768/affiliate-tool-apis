@@ -40,13 +40,16 @@ export const discoverySearchSchema = z.object({
   unitsSoldRange: tikTokUnitsSoldRangeSchema.optional(),
   /** Legacy substring match on stored gmvRange labels. */
   gmvRangeContains: z.string().trim().max(40).optional(),
-  /** Minimum average EC video views. */
-  minAvgViews: z.coerce.number().int().nonnegative().optional(),
-  /** Minimum video/post count (post-rate proxy). */
+  /**
+   * Local index filter on avg_ec_video_view_count.
+   * TikTok marketplace search uses content_performance.avg_video_views (0–100000).
+   */
+  minAvgViews: z.coerce.number().int().min(0).max(100_000).optional(),
+  /** Local index filter on stored video publish count (not an official search filter). */
   minVideoPosts: z.coerce.number().int().nonnegative().optional(),
   /**
-   * GMV metrics window: keeps creators whose marketplace metrics were synced
-   * within the last N days (30 / 60 / 90). Complements gmvRange bands.
+   * Local freshness: metricsSyncedAt within N days.
+   * Official Marketplace GMV/performance data is always last-30-days.
    */
   gmvWindowDays: z.coerce.number().int().refine((n) => [30, 60, 90].includes(n), {
     message: "gmvWindowDays must be 30, 60, or 90",
@@ -105,12 +108,23 @@ export const tiktokDiscoverySyncSchema = z.object({
   maxPages: z.coerce.number().int().min(1).max(50).optional(),
   keyword: z.string().trim().max(100).optional().nullable(),
   minFollowers: z.coerce.number().int().nonnegative().optional().nullable(),
+  maxFollowers: z.coerce.number().int().nonnegative().optional().nullable(),
   gmvRanges: z.array(tikTokGmvRangeSchema).max(4).optional().nullable(),
   unitsSoldRanges: z
     .array(tikTokUnitsSoldRangeSchema)
     .max(4)
     .optional()
     .nullable(),
+  /** Official content_performance.avg_video_views (0–100000). */
+  avgVideoViews: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(100_000)
+    .optional()
+    .nullable(),
+  /** Official affiliate_data.post_rate. */
+  postRate: z.enum(["ALL", "OK", "GOOD", "BETTER"]).optional().nullable(),
   pageSize: z.union([z.literal(12), z.literal(20)]).optional(),
   /** Niche category ids from TikTok (optional). */
   categoryIds: z

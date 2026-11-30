@@ -31,8 +31,13 @@ export type DiscoveryTikTokSyncOptions = {
   maxPages?: number;
   keyword?: string | null;
   minFollowers?: number | null;
+  maxFollowers?: number | null;
   gmvRanges?: string[] | null;
   unitsSoldRanges?: string[] | null;
+  /** Official content_performance.avg_video_views (0–100000). */
+  avgVideoViews?: number | null;
+  /** Official affiliate_data.post_rate. */
+  postRate?: "ALL" | "OK" | "GOOD" | "BETTER" | null;
   pageSize?: 12 | 20;
   categoryIds?: string[] | null;
   shopId?: string | null;
@@ -225,9 +230,12 @@ export async function syncDiscoveryFromTikTok(
       keyword: options.keyword,
       searchKey,
       minFollowers: options.minFollowers,
+      maxFollowers: options.maxFollowers,
       gmvRanges: options.gmvRanges,
       unitsSoldRanges: options.unitsSoldRanges,
       categoryIds: options.categoryIds,
+      avgVideoViews: options.avgVideoViews,
+      postRate: options.postRate,
     });
     pages += 1;
     searchKey = page.searchKey ?? searchKey;
@@ -284,8 +292,11 @@ export async function syncDiscoveryFromTikTok(
         shopId: resolved.shopId,
         credentialSource: resolved.credentialSource,
         minFollowers: options.minFollowers ?? null,
+        maxFollowers: options.maxFollowers ?? null,
         gmvRanges: options.gmvRanges ?? null,
         unitsSoldRanges: options.unitsSoldRanges ?? null,
+        avgVideoViews: options.avgVideoViews ?? null,
+        postRate: options.postRate ?? null,
         categoryIds: options.categoryIds ?? null,
       },
     });

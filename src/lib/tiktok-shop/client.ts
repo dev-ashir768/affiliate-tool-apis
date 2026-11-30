@@ -411,6 +411,14 @@ async function tikTokFetch<T>(
   });
 }
 
+/** Official Marketplace affiliate_data.post_rate enums. */
+export const TIKTOK_POST_RATES = ["ALL", "OK", "GOOD", "BETTER"] as const;
+export type TikTokPostRate = (typeof TIKTOK_POST_RATES)[number];
+
+export function isTikTokPostRate(v: string): v is TikTokPostRate {
+  return (TIKTOK_POST_RATES as readonly string[]).includes(v);
+}
+
 export async function searchMarketplaceCreators(input: {
   credentials: TikTokShopCredentials;
   pageSize?: 12 | 20;
@@ -418,12 +426,22 @@ export async function searchMarketplaceCreators(input: {
   keyword?: string | null;
   searchKey?: string | null;
   minFollowers?: number | null;
+  maxFollowers?: number | null;
   /** Official Marketplace gmv_ranges enums. */
   gmvRanges?: string[] | null;
   /** Official Marketplace units_sold_ranges enums. */
   unitsSoldRanges?: string[] | null;
   /** TikTok category ids when known (niche filter). */
   categoryIds?: string[] | null;
+  /**
+   * Official content_performance.avg_video_views (string, 0–100000).
+   * Mutually exclusive with avgShoppableVideoViews per TikTok docs.
+   */
+  avgVideoViews?: number | null;
+  /** Official content_performance.avg_shoppable_video_views (0–100000). */
+  avgShoppableVideoViews?: number | null;
+  /** Official affiliate_data.post_rate: ALL | OK | GOOD | BETTER. */
+  postRate?: TikTokPostRate | null;
 }): Promise<CreatorSearchResult> {
   const pageSize = input.pageSize === 12 ? 12 : 20;
   const query: Record<string, string> = {
@@ -434,11 +452,18 @@ export async function searchMarketplaceCreators(input: {
   const body: Record<string, unknown> = {};
   if (input.keyword?.trim()) body.keyword = input.keyword.trim();
   if (input.searchKey) body.search_key = input.searchKey;
+
+  const countRange: Record<string, number> = {};
   if (input.minFollowers != null && input.minFollowers > 0) {
-    body.follower_demographics = {
-      count_range: { count_ge: input.minFollowers },
-    };
+    countRange.count_ge = input.minFollowers;
   }
+  if (input.maxFollowers != null && input.maxFollowers >= 0) {
+    countRange.count_le = input.maxFollowers;
+  }
+  if (Object.keys(countRange).length > 0) {
+    body.follower_demographics = { count_range: countRange };
+  }
+
   if (input.gmvRanges?.length) {
     body.gmv_ranges = input.gmvRanges;
   }
@@ -451,6 +476,33 @@ export async function searchMarketplaceCreators(input: {
       parent_category_id: String(id),
     }));
   }
+
+  // Official: only one of avg_video_views / avg_shoppable_video_views.
+  const contentPerformance: Record<string, string> = {};
+  const shoppable =
+    input.avgShoppableVideoViews != null &&
+    Number.isFinite(input.avgShoppableVideoViews)
+      ? Math.min(100_000, Math.max(0, Math.round(input.avgShoppableVideoViews)))
+      : null;
+  const avgViews =
+    shoppable == null &&
+    input.avgVideoViews != null &&
+    Number.isFinite(input.avgVideoViews)
+      ? Math.min(100_000, Math.max(0, Math.round(input.avgVideoViews)))
+      : null;
+  if (shoppable != null) {
+    contentPerformance.avg_shoppable_video_views = String(shoppable);
+  } else if (avgViews != null) {
+    contentPerformance.avg_video_views = String(avgViews);
+  }
+  if (Object.keys(contentPerformance).length > 0) {
+    body.content_performance = contentPerformance;
+  }
+
+  if (input.postRate && input.postRate !== "ALL") {
+    body.affiliate_data = { post_rate: input.postRate };
+  }
+
   // Ensure BASIC includes category_ids even when callers omit data_groups.
   body.data_groups = [
     "BASIC_CREATOR_INFORMATION",
@@ -1215,10 +1267,11 @@ export async function uploadTikTokImImage(input: {
     await paceRequests();
 
     const timestamp = String(Math.floor(Date.now() / 1000));
+    // Official Upload Message Image (202511) query params: app_key, sign, timestamp.
+    // shop_cipher is not required for this endpoint (Partner docs / OpenAPI meta).
     const query: Record<string, string> = {
       app_key: credentials.appKey,
       timestamp,
-      shop_cipher: credentials.shopCipher,
     };
     // Multipart body is excluded from the signature (empty string).
     query.sign = signTikTokRequest({
